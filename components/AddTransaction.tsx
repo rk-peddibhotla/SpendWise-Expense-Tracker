@@ -6,11 +6,16 @@ import SegmentedControl from "@react-native-segmented-control/segmented-control"
 import { Transaction, Category, NewTransaction } from "../types";
 import { useSQLiteContext } from "expo-sqlite";
 
-
 export default function AddTransaction({
     insertTransaction,
+    updateTransaction,
+    editingTransaction,
+    clearEditingTransaction,
 }: {
     insertTransaction(transaction: NewTransaction): Promise<void>;
+    updateTransaction(transaction: Transaction): Promise<void>;
+    editingTransaction: Transaction | null;
+    clearEditingTransaction(): void;
 })  {
         const [isAddingTransaction, setIsAddingTransaction] = React.useState<boolean>(false);
         const [currentTab, setCurrentTab] = React.useState<number>(0);
@@ -22,6 +27,19 @@ export default function AddTransaction({
         const [categoryId, setCategoryId] = React.useState<number>(1);
         const db = useSQLiteContext();
 
+        const isEditing = editingTransaction !== null;
+
+        // When editingTransaction is set (user tapped a row), open the form pre-filled
+        React.useEffect(() => {
+            if (editingTransaction) {
+                setIsAddingTransaction(true);
+                setCurrentTab(editingTransaction.type === "Expense" ? 0 : 1);
+                setAmount(String(editingTransaction.amount));
+                setDescription(editingTransaction.description);
+                setCategory(editingTransaction.type);
+                setCategoryId(editingTransaction.category_id);
+            }
+        }, [editingTransaction]);
 
         React.useEffect(() => {
             getExpenseType(currentTab);
@@ -36,31 +54,40 @@ export default function AddTransaction({
                 [type]
             );
             setCategories(result);
+
+            // once categories load, resolve typeSelected label for the pre-filled category
+            if (editingTransaction && type === editingTransaction.type) {
+                const match = result.find((c) => c.id === editingTransaction.category_id);
+                if (match) setTypeSelected(match.name);
+            }
         }
 
-
-        async function handleSave() {
-            console.log({
-                amount: Number(amount),
-                description,
-                category_id: categoryId,
-                date: new Date().getTime() / 1000,
-                type: category as "Expense" | "Income",
-            });
-
-            await insertTransaction({
-                amount: Number(amount),
-                description,
-                category_id: categoryId,
-                date: new Date().getTime() / 1000,
-                type: category as "Expense" | "Income",
-            });
+        function resetForm() {
             setAmount("");
             setDescription("");
             setCategory("Expense");
             setCategoryId(1);
+            setTypeSelected("");
             setCurrentTab(0);
             setIsAddingTransaction(false);
+            clearEditingTransaction();
+        }
+
+        async function handleSave() {
+            const payload = {
+                amount: Number(amount),
+                description,
+                category_id: categoryId,
+                date: isEditing ? editingTransaction!.date : new Date().getTime() / 1000,
+                type: category as "Expense" | "Income",
+            };
+
+            if (isEditing) {
+                await updateTransaction({ ...payload, id: editingTransaction!.id });
+            } else {
+                await insertTransaction(payload);
+            }
+            resetForm();
         }
 
         return (
@@ -70,6 +97,7 @@ export default function AddTransaction({
                         <Card>
                             <TextInput
                                 placeholder="$Amount"
+                                value={amount}
                                 style={{ fontSize: 32, marginBottom: 15, fontWeight: "bold"}}
                                 keyboardType="numeric"
                                 onChangeText={(text) => {
@@ -79,6 +107,7 @@ export default function AddTransaction({
                             />
                             <TextInput
                                 placeholder="Description"
+                                value={description}
                                 style={{ marginBottom: 15 }}
                                 onChangeText={setDescription}
                             />
@@ -86,7 +115,7 @@ export default function AddTransaction({
                             <SegmentedControl
                                 values={["Expense", "Income"]}
                                 style={{ marginBottom: 15 }}
-                                selectedIndex={0}
+                                selectedIndex={currentTab}
                                 onChange={(event) => {
                                     setCurrentTab(event.nativeEvent.selectedSegmentIndex);
                                 }}
@@ -108,19 +137,17 @@ export default function AddTransaction({
                             <Button
                                 title="Cancel"
                                 color="red"
-                                onPress={() => setIsAddingTransaction(false)}
+                                onPress={resetForm}
                             />
-                            <Button title="Save" onPress={handleSave} />
+                            <Button title={isEditing ? "Update" : "Save"} onPress={handleSave} />
                         </View>
                     </View>
                 ): (
                     <AddButton setIsAddingTransaction={setIsAddingTransaction} />
                 )}
             </View>
-
-    );
+        );
 }
-
 
 function CategoryButton({
     id,
@@ -164,8 +191,6 @@ function CategoryButton({
         </TouchableOpacity>
     );
 }
-
-
 
 function AddButton({
     setIsAddingTransaction,

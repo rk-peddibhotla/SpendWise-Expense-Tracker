@@ -1,15 +1,17 @@
 import { StyleSheet, Text, View, TextStyle } from 'react-native'
 import * as React from 'react';
-import { Category, Transaction, TransactionsByMonth } from '../types';
+import { Category, Transaction, TransactionsByMonth, NewTransaction } from '../types';
 import { useSQLiteContext } from 'expo-sqlite';
 import { ScrollView } from 'react-native';
 import TransactionList from '../components/TransactionsList';
 import Card from "../components/ui/Card";
 import AddTransaction from '../components/AddTransaction';
 
+
 export default function Home() {
     const [categories, setCategories] = React.useState<Category[]>([]);
     const [transactions, setTransactions] = React.useState<Transaction[]>([]);
+    const [editingTransaction, setEditingTransaction] = React.useState<Transaction | null>(null);
     const [transactionsByMonth, setTransactionsByMonth] = React.useState<TransactionsByMonth>({
         totalExpenses: 0,
         totalIncome: 0,
@@ -36,7 +38,6 @@ export default function Home() {
 
         const now = new Date();
         const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-
         const endOfMonth = new Date(now.getFullYear(), now.getMonth()+1, 1);
         endOfMonth.setMilliseconds(endOfMonth.getMilliseconds() - 1);
 
@@ -54,47 +55,66 @@ export default function Home() {
             [startOfMonthTimestamp, endOfMonthTimestamp] 
         );
         setTransactionsByMonth(transactionsByMonth[0]);
-
     }
 
-    async function deleteTransaction (id: number) {
+    async function deleteTransaction(id: number) {
         db.withTransactionAsync(async () => {
             await db.runAsync(`DELETE FROM Transactions WHERE id = ?;`, [id])
             await getData();
         });  
     }
 
-        async function insertTransaction(transaction: Transaction) {
-            db.withTransactionAsync(async () => {
-                await db.runAsync(
-                    `INSERT INTO Transactions (category_id, amount, date, description, type) VALUES (?, ?, ?, ?, ?);`,
-                        [
-                            transaction.category_id,
-                            transaction.amount,
-                            transaction.date,
-                            transaction.description,
-                            transaction.type,
-                        ]
-                );
-                await getData();
-            });
-        }
+    async function insertTransaction(transaction: NewTransaction) {
+        db.withTransactionAsync(async () => {
+            await db.runAsync(
+                `INSERT INTO Transactions (category_id, amount, date, description, type) VALUES (?, ?, ?, ?, ?);`,
+                [
+                    transaction.category_id,
+                    transaction.amount,
+                    transaction.date,
+                    transaction.description,
+                    transaction.type,
+                ]
+            );
+            await getData();
+        });
+    }
 
+    async function updateTransaction(transaction: Transaction) {
+        db.withTransactionAsync(async () => {
+            await db.runAsync(
+                `UPDATE Transactions SET category_id = ?, amount = ?, description = ?, type = ? WHERE id = ?;`,
+                [
+                    transaction.category_id,
+                    transaction.amount,
+                    transaction.description,
+                    transaction.type,
+                    transaction.id,
+                ]
+            );
+            await getData();
+        });
+        setEditingTransaction(null);
+    }
 
     return (
         <ScrollView contentContainerStyle={{ padding: 15, paddingVertical: 170}}>
-            <AddTransaction insertTransaction={insertTransaction} />
+            <AddTransaction
+                insertTransaction={insertTransaction}
+                updateTransaction={updateTransaction}
+                editingTransaction={editingTransaction}
+                clearEditingTransaction={() => setEditingTransaction(null)}
+            />
             <TransactionSummary totalExpenses={transactionsByMonth.totalExpenses} totalIncome={transactionsByMonth.totalIncome}/>
             <TransactionList
                 categories={categories}
                 transactions={transactions}
                 deleteTransaction={deleteTransaction}
+                onEditTransaction={setEditingTransaction}
             />
         </ScrollView>
     );
 }
-
-
 
 function TransactionSummary({ totalIncome, totalExpenses }: TransactionsByMonth) {
     const savings = totalIncome - totalExpenses;
@@ -102,7 +122,6 @@ function TransactionSummary({ totalIncome, totalExpenses }: TransactionsByMonth)
         month: "long", 
         year: "numeric",
     });
-
 
     const getMoneyTextStyle = (value: number): TextStyle => ({
         fontWeight: "bold",
@@ -137,10 +156,6 @@ function TransactionSummary({ totalIncome, totalExpenses }: TransactionsByMonth)
     );
 }
 
-
-
-
-
 const styles = StyleSheet.create({
     container: {
         marginBottom: 15,
@@ -157,5 +172,4 @@ const styles = StyleSheet.create({
         color: "#333",
         marginBottom: 10,
     },
-
-}); 
+});

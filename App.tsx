@@ -1,65 +1,50 @@
 import * as React from 'react';
-import { SQLiteProvider } from 'expo-sqlite';
+import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 import { ActivityIndicator, Text, View } from 'react-native';
-import * as FileSystem from 'expo-file-system/legacy';
-import { Asset } from 'expo-asset';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { NavigationContainer } from '@react-navigation/native';
 import Home from './screens/Home';
+import { schemaSql } from './db/schema';
 
 const Stack = createNativeStackNavigator();
 
-const loadDatabase = async () => {
-  const dbName = 'mySQLiteDB.db';
-  const dbAsset = require('./assets/mySQLiteDB.db');
-  const dbUri = Asset.fromModule(dbAsset).uri;
-  const dbFilePath = `${FileSystem.documentDirectory}SQLite/${dbName}`;
+async function migrateDbIfNeeded(db: SQLiteDatabase) {
+  const result = await db.getFirstAsync<{ count: number }>(
+    "SELECT count(*) as count FROM sqlite_master WHERE type='table' AND name='Categories'"
+  );
 
-  const fileInfo = await FileSystem.getInfoAsync(dbFilePath);
-  if (!fileInfo.exists) {
-    await FileSystem.makeDirectoryAsync(
-      `${FileSystem.documentDirectory}SQLite`,
-      { intermediates: true }
-    );
-    await FileSystem.downloadAsync(dbUri, dbFilePath);
+  if (result && result.count > 0) {
+    return; // DB already initialized, skip re-seeding
   }
-};
+
+  await db.execAsync(schemaSql);
+}
 
 export default function App() {
-  const [dbLoaded, setDbLoaded] = React.useState(false);
-
-  React.useEffect(() => {
-    loadDatabase()
-      .then(() => setDbLoaded(true))
-      .catch(console.error);
-  }, []);
-
-  if (!dbLoaded) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" />
-        <Text>Loading...</Text>
-      </View>
-    );
-  }
-
   return (
     <NavigationContainer>
-      <React.Suspense 
+      <React.Suspense
         fallback={
-          <View style={{ flex: 1 }}>
-            <ActivityIndicator size={"large"} />
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+            <ActivityIndicator size="large" />
             <Text>Loading Database...</Text>
           </View>
         }
       >
-        <SQLiteProvider databaseName="mySQLiteDB.db" useSuspense>
+        <SQLiteProvider
+          databaseName="mySQLiteDB.db"
+          onInit={migrateDbIfNeeded}
+          useSuspense
+        >
           <Stack.Navigator>
-            <Stack.Screen name="Home" component={Home}
+            <Stack.Screen
+              name="Home"
+              component={Home}
               options={{
-                headerTitle: "Spend Wise",
-                headerLargeTitle: true, 
-              }} />
+                headerTitle: 'Spend Wise',
+                headerLargeTitle: true,
+              }}
+            />
           </Stack.Navigator>
         </SQLiteProvider>
       </React.Suspense>

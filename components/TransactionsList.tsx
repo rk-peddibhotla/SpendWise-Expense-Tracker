@@ -6,10 +6,12 @@ export default function TransactionList({
     transactions,
     categories,
     deleteTransaction,
+    onEditTransaction,
 }: {
     categories: Category[];
     transactions: Transaction[];
     deleteTransaction: (id: number) => Promise<void>;
+    onEditTransaction: (transaction: Transaction) => void;
 }) {
     return (
         <View style={{ gap: 15 }}>  
@@ -22,6 +24,7 @@ export default function TransactionList({
                     <TouchableOpacity
                         key={transaction.id}
                         activeOpacity={.7}
+                        onPress={() => onEditTransaction(transaction)}
                         onLongPress={() => deleteTransaction(transaction.id)}
                     >
                         <TransactionListItem transaction={transaction} categoryInfo={categoryForCurrentItem} />
